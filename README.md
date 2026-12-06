@@ -239,6 +239,105 @@ See [docs/docker.md](docs/docker.md).
 
 ---
 
+## Running everything
+
+This repository contains the Orion tool itself plus a few projects used to test
+it. Each part is started separately.
+
+### 1. Orion (TUI / CLI)
+
+```bash
+python -m venv .venv
+# Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev,server]"
+cp .env.example .env                    # Windows: copy .env.example .env
+# edit .env: ORION_LLM_PROVIDER=openrouter and OPENROUTER_API_KEY=<your key>
+orion doctor                            # verifies dependencies, key, workspace
+orion                                   # interactive TUI in the current directory
+```
+
+Orion works in the directory you launch it from, so `cd` into the project you
+want it to change first, or pass `-C <path>`.
+
+### 2. Orion backend (HTTP API)
+
+The backend is the FastAPI server in `src/orion/server/app.py`. It wraps the
+same engine used by the CLI and TUI.
+
+```bash
+pip install -e ".[server]"              # fastapi + uvicorn
+orion serve --host 127.0.0.1 --port 8765
+```
+
+- Interactive API docs: http://127.0.0.1:8765/docs
+- Health check: `curl http://127.0.0.1:8765/health`
+- Run a task:
+
+  ```bash
+  curl -X POST http://127.0.0.1:8765/run \
+    -H "Content-Type: application/json" \
+    -d '{"task": "explain the architecture", "mode": "plan"}'
+  ```
+
+- Stream events (Server-Sent Events): `POST /stream` with the same body.
+
+The server runs tasks one at a time (a lock serialises runs) and uses the
+workspace and `.env` of the directory it was started in. With Docker:
+`docker compose --profile api up api`.
+
+### 3. Tests and lint
+
+```bash
+make test        # or: python -m pytest
+make lint        # ruff check src tests
+```
+
+The tests run offline using a fake model, so no API key is needed.
+
+### 4. Sample projects
+
+These were generated or used to smoke-test Orion. They are independent of
+Orion and have their own dependencies.
+
+| Folder | What it is | How to run |
+| --- | --- | --- |
+| `website-test/` | Task Manager: FastAPI + SQLite backend, React + Vite frontend. | Backend: `cd website-test`, `pip install -r backend/requirements.txt`, `uvicorn backend.main:app --reload --port 8000` (docs at http://localhost:8000/docs). Frontend: `cd website-test/frontend`, `npm install`, `npm run dev` (http://localhost:5173). Tests: `python -m pytest backend/test_main.py -q`. See [website-test/README.md](website-test/README.md). |
+| `game-test/` | Number-guessing CLI game. | `cd game-test`, `python game.py`; tests with `pytest`. See [game-test/README.md](game-test/README.md). |
+| `samples/college-hackathon-3d/` | Three.js landing page with a Flask backend. | `cd samples/college-hackathon-3d`, `pip install -r requirements.txt`, `python server.py`, open http://localhost:8000. See its [README](samples/college-hackathon-3d/README.md). |
+
+Run only one backend on a given port. The Task Manager and the hackathon site
+both default to port 8000, so pass `--port` (for example `--port 8011`) or stop
+one first. If you change the API port, set `VITE_API_URL` in
+`website-test/frontend/.env` to match.
+
+### 5. The top-level `backend/` folder
+
+`backend/` is an unfinished scaffold, not a runnable service. `main.py` only
+prints a greeting, and `database/connect.py` is a PostgreSQL helper that needs
+`AIVEN_PGHOST`, `AIVEN_PGPORT`, `AIVEN_PGDATABASE`, `AIVEN_PGUSER` and
+`AIVEN_PGPASSWORD` in the environment and an existing `users_` table. It needs
+Python 3.12 or newer:
+
+```bash
+cd backend
+pip install -r requirements.txt
+python main.py
+```
+
+Use the Orion server (section 2) as the backend for Orion itself.
+
+### Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| `orion: command not found` | Activate the virtualenv, or run `python -m orion`. |
+| 401 / 403 from OpenRouter | Check `OPENROUTER_API_KEY` in `.env`. |
+| 429 / rate limited | Free models allow about 20 requests per minute and 50 per day. Wait and retry, or use plan mode, which makes fewer calls. |
+| `Address already in use` | Pick another `--port`, or stop the process using it. |
+| Anything else | Run `orion doctor`. |
+
+---
+
 ## Architecture
 
 ```text
