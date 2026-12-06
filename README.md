@@ -1,8 +1,7 @@
 # Orion AI
 
-**A multi-agent coding assistant for your terminal** — powered by **Vertex AI**
-through your local **gcloud ADC** (no API key needed), **LangGraph**, **ChromaDB**
-retrieval, and a Textual TUI. A team of specialized models plans, builds, reviews,
+**A multi-agent coding assistant for your terminal** — powered by free
+**OpenRouter** models, **LangGraph**, **ChromaDB** retrieval, and a Textual TUI. A team of specialized models plans, builds, reviews,
 and evaluates your code using real test/lint/type-check signals.
 
 Orion plans, edits, reviews, and tests code the way a small engineering team
@@ -23,7 +22,7 @@ Python library, and an optional HTTP API.
 | | |
 | --- | --- |
 | 🤖 **Multi-agent pipeline** | `context → summarizer → architect → generator → reviewer → evaluator → debugger → finalize`, orchestrated with LangGraph. Real tests/lint/type checks drive the feedback loop. |
-| 🧠 **Role-based models** | Different Vertex models for architecture, generation, evaluation, review, debugging, and summarization — no single expensive model does everything. |
+| 🧠 **Role-based models** | Different OpenRouter free models for architecture, generation, evaluation, review, debugging, and summarization — no single expensive model does everything. |
 | 🧭 **Plan / build modes** | Plan mode exposes only read-only tools. Build mode adds writes, moves, deletes, and shell commands. |
 | 🔍 **Repository RAG** | Incremental ChromaDB index with line-accurate chunks, hybrid vector + keyword search, and a JSON fallback store. |
 | 🛡️ **Safe by default** | Workspace path sandboxing, a dangerous-command blocklist, approval policies (`ask` / `auto` / `deny`), and `--dry-run`. |
@@ -64,20 +63,14 @@ With Docker:
 
 ```bash
 cp .env.example .env
-# mount your gcloud ADC credentials, then:
+# set OPENROUTER_API_KEY in .env, then:
 docker compose run --rm orion
 ```
 
-### 2. Configure (Vertex AI via gcloud ADC — no API key)
+### 2. Configure (OpenRouter free models)
 
-One-time setup:
-
-```bash
-gcloud auth application-default login
-gcloud config set project YOUR_PROJECT_ID
-```
-
-Then copy the example config and set your project:
+Create a free API key at [openrouter.ai](https://openrouter.ai), then copy the
+example config and fill it in:
 
 ```bash
 cp .env.example .env
@@ -85,33 +78,24 @@ cp .env.example .env
 
 ```dotenv
 # .env
-ORION_LLM_PROVIDER=gcloud
-ORION_GCLOUD_PROJECT=YOUR_PROJECT_ID
-ORION_GCLOUD_REGION=global
-ORION_GCLOUD_ENDPOINT=aiplatform.googleapis.com
+ORION_LLM_PROVIDER=openrouter
+OPENROUTER_API_KEY=<your OpenRouter key>
+ORION_MODEL=recursive/flint-v1.0:free
+ORION_EMBEDDINGS=local
 ```
 
-Orion uses the global Vertex endpoint by default. **No user API key is required.**
-Make sure the Vertex AI API is enabled in the project and your account has
-`roles/aiplatform.user`.
-
-Role-to-model allocation (also in `.env.example`):
+Role-to-model allocation (all `:free` OpenRouter models):
 
 | Role | Model |
 | --- | --- |
-| Principal architect (analysis, planning) | `claude-opus-5-5` |
-| Task decomposition / code generation | `glm-5-maas` |
-| Code evaluator | `claude-opus-5-5` |
-| Code reviewer | `gemini-3-flash-preview` |
-| Debugging agent | `glm-5-maas` |
-| Context summarization | `gemini-flash-lite` |
+| Principal architect (analysis, planning) | `nvidia/nemotron-3-ultra-550b-a55b:free` |
+| Task decomposition / code generation | `recursive/flint-v1.0:free` |
+| Code evaluator | `nvidia/nemotron-3-ultra-550b-a55b:free` |
+| Code reviewer | `google/gemma-4-26b-a4b-it:free` |
+| Debugging agent | `recursive/flint-v1.0:free` |
+| Context summarization | `nvidia/nemotron-3.5-lightning:free` |
 
-> Some third-party models (Claude, GLM-5) require Model Garden access or a
-> self-deployed endpoint on your GCP project. Orion keeps the exact requested
-> IDs in config, but if Vertex returns `404/NOT_FOUND` it automatically falls
-> back to an available Gemini model on the global endpoint so a fresh install
-> still works. You can change the chain in `src/orion/llm.py` →
-> `GCLOUD_MODEL_FALLBACKS`.
+See [Models used](#models-used-openrouter-free-tier) for the full `.env`.
 
 ### 3. Run
 
@@ -148,7 +132,7 @@ directory. The welcome panel and sidebar show the active directory. Use
 | `Ctrl+C` | Cancel the active run (quits when idle) |
 | `F1` | Help |
 
-Slash commands: `/plan`, `/build`, `/mode`, `/index [force] [local|gemini]`,
+Slash commands: `/plan`, `/build`, `/mode`, `/index [force]`,
 `/search <query>`, `/model <name>`, `/approve`, `/sessions`, `/diff`,
 `/context`, `/new`, `/clear`, `/about`, `/help`, `/quit`.
 
@@ -171,7 +155,7 @@ Global options: `--workspace/-C`, `--model/-m`, `--auto/-y`, `--no-tui`,
 | `orion run [PROMPT]` | Run one task headlessly (`--mode`, `--dry-run`, `--json`, `--verbose`, `--no-index`). |
 | `orion plan [PROMPT]` | Read-only planning run. |
 | `orion build [PROMPT]` | Build run that may edit files and run tests. |
-| `orion index [PATHS...]` | Build/refresh the code index (`--force`, `--embeddings gemini\|local`, `--json`). |
+| `orion index [PATHS...]` | Build/refresh the code index (`--force`, `--embeddings local`, `--json`). |
 | `orion search QUERY` | Hybrid search (`--limit/-k`, `--embeddings`, `--json`). |
 | `orion status` | Show configuration, index, and session status (`--json`). |
 | `orion doctor` | Check environment, dependencies, credentials, and index (`--skip-ping`). |
@@ -190,7 +174,7 @@ orion build "add retries to the HTTP client" --dry-run
 orion index --embeddings local          # offline embedder, no API key
 orion search "where is the database configured" -k 5
 orion run "summarise the architecture" --json > summary.json
-orion config set ORION_MODEL gemini-3.5-flash
+orion config set ORION_MODEL recursive/flint-v1.0:free
 orion doctor
 ```
 
@@ -279,6 +263,44 @@ task ──▶ context ──▶ summarizer ──▶ architect ──▶ genera
 - **debugger** turns failed evaluation/review findings into concrete fix notes.
 - **finalize** assembles the final report.
 
+### Models used (OpenRouter free tier)
+
+Orion currently runs on **free models served through OpenRouter**
+(`ORION_LLM_PROVIDER=openrouter`, base URL `https://openrouter.ai/api/v1`).
+Every model below carries the `:free` suffix, so no paid usage is involved.
+Each agent role runs on its own model and can be overridden with
+`ORION_<ROLE>_MODEL`.
+
+| Pipeline node | Role | Model (OpenRouter) | Env variable |
+| --- | --- | --- | --- |
+| `context` | Retrieval (RAG) embeddings | `local-hash-v1` (offline hashing embedder, no model call) | `ORION_EMBEDDINGS=local` |
+| `summarizer` | Context summarization | `nvidia/nemotron-3.5-lightning:free` | `ORION_SUMMARIZER_MODEL` |
+| `architect` | Principal architect (analysis, planning) | `nvidia/nemotron-3-ultra-550b-a55b:free` | `ORION_ARCHITECT_MODEL` |
+| `generator` | Task decomposition and code generation | `recursive/flint-v1.0:free` | `ORION_GENERATOR_MODEL` |
+| `reviewer` | Code reviewer | `google/gemma-4-26b-a4b-it:free` | `ORION_REVIEWER_MODEL` |
+| `evaluator` | Code evaluator | `nvidia/nemotron-3-ultra-550b-a55b:free` | `ORION_EVALUATOR_MODEL` |
+| `debugger` | Debugging agent | `recursive/flint-v1.0:free` | `ORION_DEBUGGING_MODEL` |
+| `finalize` | Final report | none (assembled from state, no LLM call) | — |
+| any role without an override | Fallback model | `recursive/flint-v1.0:free` | `ORION_MODEL` |
+
+Example `.env`:
+
+```dotenv
+ORION_LLM_PROVIDER=openrouter
+OPENROUTER_API_KEY=<your OpenRouter key>
+ORION_MODEL=recursive/flint-v1.0:free
+ORION_ARCHITECT_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+ORION_GENERATOR_MODEL=recursive/flint-v1.0:free
+ORION_EVALUATOR_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free
+ORION_REVIEWER_MODEL=google/gemma-4-26b-a4b-it:free
+ORION_DEBUGGING_MODEL=recursive/flint-v1.0:free
+ORION_SUMMARIZER_MODEL=nvidia/nemotron-3.5-lightning:free
+ORION_EMBEDDINGS=local
+```
+
+> Free-tier models are rate limited by OpenRouter. When a request is throttled
+> Orion retries a bounded number of times and then reports the rate limit.
+
 Tool access is mode-aware:
 
 | Plan mode (read-only) | Build mode (all of the above, plus) |
@@ -295,24 +317,21 @@ Configuration is read from `ORION_*` environment variables and layered `.env`
 files (home `~/.orion/.env`, then ancestors of the workspace, nearest last).
 The most useful settings:
 
-| Variable | Default | Meaning |
+| Variable | Value | Meaning |
 | --- | --- | --- |
-| `ORION_LLM_PROVIDER` | `gcloud` | Vertex AI via gcloud ADC (default, no API key). Legacy `gemini`/`local` remain for compatibility. |
-| `ORION_GCLOUD_PROJECT` | — | GCP project ID (`PROJECT_ID` alias accepted). |
-| `ORION_GCLOUD_REGION` | `global` | Vertex endpoint region (`REGION` alias accepted). Use `global` for generation. |
-| `ORION_GCLOUD_ENDPOINT` | `aiplatform.googleapis.com` | Global Vertex endpoint (`ENDPOINT` alias accepted). |
-| `ORION_ARCHITECT_MODEL` | `claude-opus-5-5` | Principal architect: repository analysis, architecture, initial plan. |
-| `ORION_GENERATOR_MODEL` | `glm-5-maas` | Task decomposition and initial code generation. |
-| `ORION_EVALUATOR_MODEL` | `claude-opus-5-5` | Code evaluator (uses real verification signals). |
-| `ORION_REVIEWER_MODEL` | `gemini-3-flash-preview` | Code reviewer. |
-| `ORION_DEBUGGING_MODEL` | `glm-5-maas` | Debugging agent. |
-| `ORION_SUMMARIZER_MODEL` | `gemini-flash-lite` | Context summarization. |
-| `ORION_MODEL` | `gemini-3.5-flash` | Fallback model for roles without an override. |
-| `ORION_PLANNER_MODEL` / `ORION_CODER_MODEL` / `ORION_REVIEWER_MODEL` | unset | Legacy per-agent overrides (still honored as aliases). |
+| `ORION_LLM_PROVIDER` | `openrouter` | LLM backend. OpenRouter free-tier models; `local` (Ollama) is also supported. |
+| `OPENROUTER_API_KEY` | — | Your OpenRouter API key (keep it in `.env`, never commit it). |
+| `ORION_ARCHITECT_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Principal architect: repository analysis, architecture, initial plan. |
+| `ORION_GENERATOR_MODEL` | `recursive/flint-v1.0:free` | Task decomposition and code generation. |
+| `ORION_EVALUATOR_MODEL` | `nvidia/nemotron-3-ultra-550b-a55b:free` | Code evaluator (uses real verification signals). |
+| `ORION_REVIEWER_MODEL` | `google/gemma-4-26b-a4b-it:free` | Code reviewer. |
+| `ORION_DEBUGGING_MODEL` | `recursive/flint-v1.0:free` | Debugging agent. |
+| `ORION_SUMMARIZER_MODEL` | `nvidia/nemotron-3.5-lightning:free` | Context summarization. |
+| `ORION_MODEL` | `recursive/flint-v1.0:free` | Fallback model for roles without an override. |
+| `ORION_PLANNER_MODEL` / `ORION_CODER_MODEL` | unset | Legacy per-agent overrides (still honored as aliases). |
 | `ORION_MODE` | `build` | `build` or `plan`. |
 | `ORION_APPROVAL` | `ask` | `ask`, `auto`, or `deny`. |
-| `ORION_EMBEDDINGS` | `local` | `local` (offline hashing), `gemini` (Vertex embeddings), or `auto`. |
-| `ORION_EMBEDDING_MODEL` | `text-embedding-005` | Vertex embedding model when `ORION_EMBEDDINGS=gemini`. |
+| `ORION_EMBEDDINGS` | `local` | Offline hashing embedder (no API call). |
 | `ORION_TOP_K` | `8` | Retrieved chunks per run. |
 | `ORION_AUTO_INDEX` | `true` | Index automatically before a run. |
 | `ORION_DRY_RUN` | `false` | Never write files. |
